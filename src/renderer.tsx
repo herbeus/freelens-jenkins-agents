@@ -243,29 +243,40 @@ const PAGE_CSS = `
 
 /** Preferences: URL, user, namespaces in the store; the token goes to main only. */
 const Preferences = observer(() => {
-  const [status, setStatus] = React.useState<{ hasToken?: boolean; encrypted?: boolean }>({});
+  const [status, setStatus] = React.useState<{ baseUrl?: string; user?: string; hasToken?: boolean; encrypted?: boolean }>({});
   const [token, setToken] = React.useState("");
   const [message, setMessage] = React.useState("");
   React.useEffect(() => {
     ipc?.invoke(CHANNEL.status).then(setStatus).catch((): void => undefined);
   }, []);
 
-  const saveToken = async (value: string) => {
+  const unsaved =
+    Boolean(token) || status.baseUrl !== jenkinsStore.baseUrl.trim() || status.user !== jenkinsStore.user.trim();
+
+  /** URL, user and token go to the main process together and are stored there encrypted. */
+  const save = async (): Promise<boolean> => {
     try {
-      const result = await ipc!.invoke(CHANNEL.setToken, value);
-      setStatus((s) => ({ ...s, ...result }));
+      const result = await ipc!.invoke(CHANNEL.setToken, { baseUrl: jenkinsStore.baseUrl, user: jenkinsStore.user, token });
+      setStatus(result);
       setToken("");
-      setMessage(value ? "Token saved (encrypted)." : "Token removed.");
+      setMessage("Saved (token encrypted).");
+      return true;
     } catch (e: any) {
-      setMessage(String(e?.message ?? e));
+      setMessage(String(e?.message ?? e).replace(/^Error invoking remote method [^:]*: (Error: )?/, ""));
+      return false;
     }
   };
+  const remove = async () => {
+    setStatus(await ipc!.invoke(CHANNEL.setToken, null));
+    setMessage("Credentials removed.");
+  };
   const test = async () => {
+    if (unsaved && !(await save())) return;
     try {
-      const me = await jenkinsGet("me/api/json?tree=fullName,id");
-      setMessage(`Connected as ${me?.fullName ?? me?.id ?? "anonymous"}.`);
+      const me = await jenkinsGet("whoAmI/api/json");
+      setMessage(`Connected as ${me?.name ?? "?"}${me?.anonymous ? " (anonymous!)" : ""}.`);
     } catch (e: any) {
-      setMessage(String(e?.message ?? e));
+      setMessage(String(e?.message ?? e).replace(/^Error invoking remote method [^:]*: (Error: )?/, ""));
     }
   };
 
@@ -275,8 +286,8 @@ const Preferences = observer(() => {
       <SubTitle title="Jenkins URL" />
       <Input theme="round-black" value={jenkinsStore.baseUrl} placeholder="https://jenkins.example.com/" onChange={(v) => (jenkinsStore.baseUrl = v)} />
       <div style={{ minHeight: "20px" }} />
-      <SubTitle title="User" />
-      <Input theme="round-black" value={jenkinsStore.user} placeholder="Jenkins user id" onChange={(v) => (jenkinsStore.user = v)} />
+      <SubTitle title="User id" />
+      <Input theme="round-black" value={jenkinsStore.user} placeholder="Jenkins user id (see <jenkins>/whoAmI)" onChange={(v) => (jenkinsStore.user = v)} />
       <div style={{ minHeight: "20px" }} />
       <SubTitle title="API token" />
       <Input
@@ -285,26 +296,29 @@ const Preferences = observer(() => {
         value={token}
         placeholder={status.hasToken ? "******** (stored, type to replace)" : "Jenkins API token"}
         onChange={setToken}
-        onKeyDown={(e: React.KeyboardEvent) => e.key === "Enter" && token && void saveToken(token)}
+        onKeyDown={(e: React.KeyboardEvent) => e.key === "Enter" && void save()}
       />
       <span style={hint}>
-        Press Enter to save. The token is encrypted with the OS keychain
-        {status.encrypted === false ? " (not available here!)" : ""} and only used by the main process.{" "}
-        {status.hasToken && (
-          <a href="#" onClick={(e) => (e.preventDefault(), void saveToken(""))}>
-            Remove token
-          </a>
-        )}
+        URL, user and token are stored together, encrypted with the OS keychain
+        {status.encrypted === false ? " (not available here!)" : ""}, and only used by the main process.
       </span>
+      <div style={{ minHeight: "20px" }} />
+      <button className="Button primary" onClick={() => void save()}>
+        Save
+      </button>{" "}
+      <button className="Button" onClick={() => void test()}>
+        Test connection
+      </button>{" "}
+      {status.hasToken && (
+        <button className="Button" onClick={() => void remove()}>
+          Remove credentials
+        </button>
+      )}
+      <span style={hint}>{message || (unsaved ? "Unsaved changes." : status.hasToken ? `Saved for ${status.user}.` : "Not saved yet.")}</span>
       <div style={{ minHeight: "20px" }} />
       <SubTitle title="Agent namespaces" />
       <Input theme="round-black" value={jenkinsStore.namespaces} placeholder="buildslaves" onChange={(v) => (jenkinsStore.namespaces = v)} />
       <span style={hint}>Comma separated namespaces listed on the Jenkins Agents page.</span>
-      <div style={{ minHeight: "20px" }} />
-      <button className="Button primary" onClick={() => void test()}>
-        Test connection
-      </button>
-      {message && <span style={{ ...hint, display: "inline-block", marginLeft: "12px" }}>{message}</span>}
     </section>
   );
 });

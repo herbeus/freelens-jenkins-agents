@@ -18,10 +18,12 @@ container. Without annotations the build is looked up via
 
 Preferences -> Extensions -> Jenkins Agents:
 
-- **Jenkins URL** and **User** (with a user id plus API token, as for the REST API)
-- **API token**: saved encrypted with the OS keychain (Electron `safeStorage`)
-  and only used by the Freelens main process. Requests are restricted to paths
-  below the configured Jenkins URL.
+- **Jenkins URL**, **User id** and **API token**, then **Save**. The user id is
+  the one shown by `<jenkins>/whoAmI` (with some SSO setups a UUID, not the
+  login name). The three values are stored together, encrypted with the OS
+  keychain (Electron `safeStorage`), and only used by the Freelens main process.
+  Requests are restricted to paths below the saved Jenkins URL.
+- **Test connection** saves pending changes and calls `whoAmI/api/json`.
 - **Agent namespaces** for the Jenkins Agents page (default `buildslaves`)
 
 ## Build
